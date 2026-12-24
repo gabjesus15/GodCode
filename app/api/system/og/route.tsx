@@ -1,9 +1,12 @@
+import { readFile } from "fs/promises";
+import path from "path";
+
 import { ImageResponse } from "next/og";
 
 import { LABS_HOME } from "@/lib/labs/content";
 import { LANDING_COMPANY_NAME, LANDING_PRODUCT_NAME } from "@/lib/landing/brand";
 
-export const runtime = "edge";
+export const runtime = "nodejs";
 
 /**
  * Tarjeta para compartir (WhatsApp, LinkedIn, Facebook). Por defecto, la de Gcode POS;
@@ -23,10 +26,23 @@ const CARDS = {
 	},
 } as const;
 
+/**
+ * El logo se lee del disco: detrás del proxy el origen de `req.url` es la dirección interna
+ * (`https://0.0.0.0:3000`) y pedirlo por ahí hacía fallar la tarjeta entera con un 502.
+ * Si no se puede leer, la tarjeta sale sin logo.
+ */
+async function readLogoDataUrl(): Promise<string | null> {
+	try {
+		const logo = await readFile(path.join(process.cwd(), "public", "logo.png"));
+		return `data:image/png;base64,${logo.toString("base64")}`;
+	} catch {
+		return null;
+	}
+}
+
 export async function GET(req: Request) {
 	const url = new URL(req.url);
-	const origin = url.origin;
-	const logoUrl = new URL("/logo.png", origin).toString();
+	const logoSrc = await readLogoDataUrl();
 	const card = url.searchParams.get("v") === "labs" ? CARDS.labs : CARDS.pos;
 
 	return new ImageResponse(
@@ -52,8 +68,10 @@ export async function GET(req: Request) {
 					}}
 				>
 					{/* ImageResponse renderiza con Satori: aquí solo vale <img> plano. */}
-					{/* eslint-disable-next-line @next/next/no-img-element */}
-					<img src={logoUrl} width={72} height={72} alt="" style={{ borderRadius: 16 }} />
+					{logoSrc ? (
+						// eslint-disable-next-line @next/next/no-img-element
+						<img src={logoSrc} width={72} height={72} alt="" style={{ borderRadius: 16 }} />
+					) : null}
 					<div
 						style={{
 							fontSize: 48,
